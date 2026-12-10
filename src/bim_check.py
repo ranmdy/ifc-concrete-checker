@@ -24,7 +24,7 @@ def write_quantities(path, elements, tolerance):
     with open(path, "w", newline="") as f:
         w = csv.writer(f)
         w.writerow(["GlobalId", "ifc_class", "group", "name", "storey", "materials", "concrete_fraction",
-                    "qto_volume_m3", "qto_field", "geom_volume_m3", "diff_pct", "flag",
+                    "qto_volume_m3", "qto_field", "geom_volume_m3", "geom_closed", "diff_pct", "flag",
                     "concrete_volume_m3", "volume_from", "note"])
         for e in elements:
             if not e.is_concrete:
@@ -33,8 +33,9 @@ def write_quantities(path, elements, tolerance):
             diff = e.volume_diff_pct
             flag = "CHECK" if diff is not None and abs(diff) > tolerance else ""
             note = "; ".join(x for x in (e.fraction_note, e.geom_note) if x)
-            w.writerow([e.guid, e.ifc_class, e.group, e.name, e.storey or "(none)", " | ".join(e.materials),
-                        round(e.concrete_fraction, 3), r3(e.qto_volume), e.qto_name, r3(e.geom_volume),
+            w.writerow([e.guid, e.ifc_class, e.group, e.name, e.storey or "(none)",
+                        " | ".join(e.materials) or f"({e.property_material})",
+                        round(e.concrete_fraction, 3), r3(e.qto_volume), e.qto_name, r3(e.geom_volume), e.geom_closed,
                         "" if diff is None else round(diff, 1), flag, r3(vol), source, note])
 
 
@@ -98,11 +99,32 @@ def write_report(path, ifc_path, model, elements, table, failures, rules, tolera
     lines.append("")
 
     from_qto = sum(1 for e in concrete if e.concrete_volume[1] == "qto")
-    from_geom = sum(1 for e in concrete if e.concrete_volume[1] == "geometry")
+    from_geom = sum(1 for e in concrete if e.concrete_volume[1].startswith("geometry"))
     missing = [e for e in concrete if e.concrete_volume[1] == "none"]
-    lines.append(f"Volumes came from quantity sets for {from_qto} elements and from my own mesh volume "
+    lines.append(f"Volumes came from the model's own numbers (Qto sets, or Revit's Volume property) for {from_qto} "
+                 f"elements and from my own mesh volume "
                  f"for {from_geom}. {len(missing)} concrete elements have no usable volume and are left out.")
     lines.append("")
+
+    from_prop = [e for e in concrete if not e.materials]
+    if from_prop:
+        v = sum(e.concrete_volume[0] or 0 for e in from_prop)
+        lines.append(f"{len(from_prop)} of the concrete elements ({v:.2f} m³) have no material relationship and were "
+                     "only identified from a material name written into a property set. They are in the totals "
+                     "but still show up under MATERIAL-MISSING.")
+        lines.append("")
+
+    no_material = [e for e in elements if not e.materials and not e.property_material]
+    if no_material:
+        per_class = defaultdict(lambda: [0, 0.0])
+        for e in no_material:
+            v = e.qto_volume if e.qto_volume is not None else e.geom_volume
+            per_class[e.ifc_class][0] += 1
+            per_class[e.ifc_class][1] += v or 0
+        parts = ", ".join(f"{n} {c} ({v:.2f} m³)" for c, (n, v) in sorted(per_class.items()))
+        lines.append(f"Not in the table: elements with no material anywhere, which I can't call concrete or not. "
+                     f"That's {parts}. Look at MATERIAL-MISSING below before trusting the total.")
+        lines.append("")
 
     compared = [e for e in concrete if e.volume_diff_pct is not None]
     off = [e for e in compared if abs(e.volume_diff_pct) > tolerance]
@@ -112,10 +134,17 @@ def write_report(path, ifc_path, model, elements, table, failures, rules, tolera
     else:
         lines.append(f"{len(compared)} elements had both. {len(off)} differ by more than {tolerance:.0f} %.")
         if off:
-            lines += ["", "| GlobalId | class | name | qto m³ | geometry m³ | diff % |", "|---|---|---|---|---|---|"]
+            lines += ["", "| GlobalId | class | name | model m³ | from | geometry m³ | closed mesh | diff % |",
+                      "|---|---|---|---|---|---|---|---|"]
             for e in sorted(off, key=lambda e: -abs(e.volume_diff_pct))[:MAX_ROWS_IN_REPORT]:
                 lines.append(f"| {e.guid} | {e.ifc_class} | {md_escape(e.name)} | {e.qto_volume:.3f} | "
-                             f"{e.geom_volume:.3f} | {e.volume_diff_pct:+.1f} |")
+                             f"{md_escape(e.qto_name)} | {e.geom_volume:.3f} | {'yes' if e.geom_closed else 'no'} | "
+                             f"{e.volume_diff_pct:+.1f} |")
+            open_off = sum(1 for e in off if not e.geom_closed)
+            if open_off:
+                lines.append("")
+                lines.append(f"{open_off} of these have a mesh that isn't a clean closed solid (open, or faces "
+                             "wound the wrong way), so the geometry number is the wrong one there, not the model's.")
     lines.append("")
 
     lines += ["## Rule failures", ""]

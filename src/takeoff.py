@@ -24,12 +24,15 @@ CONCRETE_WORDS = re.compile(r"concrete|beton|béton|hormig|\bC\d{2}/\d{2}\b", re
 NOT_CONCRETE = re.compile(r"block|masonry|cmu|brick|aerated", re.I)
 
 
-def is_concrete_material(material):
-    name = material.Name or ""
-    category = getattr(material, "Category", None) or ""  # IFC4 only
+def is_concrete_name(name, category=""):
     if NOT_CONCRETE.search(name):
         return False
     return bool(CONCRETE_WORDS.search(name) or CONCRETE_WORDS.search(category))
+
+
+def is_concrete_material(material):
+    category = getattr(material, "Category", None) or ""  # IFC4 only
+    return is_concrete_name(material.Name or "", category)
 
 
 @dataclass
@@ -40,7 +43,9 @@ class Element:
     name: str
     predefined_type: str
     storey: str = ""
+    container: str = ""
     materials: list = field(default_factory=list)
+    property_material: str = ""
     concrete_fraction: float = 0.0
     fraction_note: str = ""
     layer_thickness_mm: float = None
@@ -48,6 +53,7 @@ class Element:
     qto_name: str = ""
     geom_volume: float = None
     geom_note: str = ""
+    geom_closed: bool = None
     thickness_mm: float = None
     thickness_source: str = ""
     min_section_mm: float = None
@@ -68,7 +74,8 @@ class Element:
         if self.qto_volume is not None:
             return self.qto_volume * self.concrete_fraction, "qto"
         if self.geom_volume is not None:
-            return self.geom_volume * self.concrete_fraction, "geometry"
+            label = "geometry" if self.geom_closed else "geometry (open mesh, unreliable)"
+            return self.geom_volume * self.concrete_fraction, label
         return None, "none"
 
     @property
@@ -117,15 +124,21 @@ def material_breakdown(element, length_scale):
 
 
 def find_storey(element):
+    """Returns (storey name or "", description of where it actually sits)."""
+    via = ""
     container = ue.get_container(element)
     if container is None:
         # parts of an assembly (e.g. slabs inside an IfcRoof) hang off the parent
         parent = ue.get_aggregate(element)
         if parent is not None:
             container = ue.get_container(parent)
-    if container is not None and container.is_a("IfcBuildingStorey"):
-        return container.Name or container.GlobalId
-    return ""
+            via = f" via {parent.is_a()}"
+    if container is None:
+        return "", "no spatial container"
+    where = f"{container.is_a()} '{container.Name or container.GlobalId}'{via}"
+    if container.is_a("IfcBuildingStorey"):
+        return container.Name or container.GlobalId, where
+    return "", where
 
 
 def common_props(element):
@@ -152,14 +165,35 @@ def common_props(element):
     return load_bearing, fire, where
 
 
-def qto_volume(element, volume_scale):
+def qto_volume(element, psets, volume_scale):
     qtos = ue.get_psets(element, qtos_only=True)
     for key in ("NetVolume", "GrossVolume"):
         for name, props in qtos.items():
             value = props.get(key)
             if isinstance(value, (int, float)) and value > 0:
                 return value * volume_scale, f"{name}.{key}"
+    # Revit's IFC2x3 exports often have no Qto at all but do carry Revit's own
+    # computed Volume in PSet_Revit_Dimensions. Not a standard quantity set,
+    # but it's still the authoring tool's number, so it's worth comparing.
+    for name, props in psets.items():
+        value = props.get("Volume")
+        if isinstance(value, (int, float)) and value > 0:
+            return value * volume_scale, f"{name}.Volume"
     return None, ""
+
+
+def material_from_properties(psets):
+    """Material name written as a plain property, e.g. Revit's
+    'PSet_Revit_Type_Materials and Finishes' -> Material. Fallback only."""
+    # Revit uses "Material", "Structural Material", "Footing Material"... and
+    # also writes placeholder rows where the value is just the key again.
+    for name, props in psets.items():
+        for key, value in props.items():
+            if not key.lower().endswith("material") or not isinstance(value, str):
+                continue
+            if value.strip() and value.strip() != key:
+                return value.strip(), f"{name}.{key}"
+    return "", ""
 
 
 def read_elements(model):
@@ -193,15 +227,24 @@ def read_elements(model):
                     item.concrete_fraction = 1.0
                 else:
                     item.concrete_fraction = sum(f for _, f in concrete)
-            item.storey = find_storey(el)
+            if not parts:
+                prop_name, where = material_from_properties(ue.get_psets(el, psets_only=True))
+                if prop_name:
+                    item.property_material = prop_name
+                    item.fraction_note = f"no material link, material read from {where}"
+                    if is_concrete_name(prop_name):
+                        item.concrete_fraction = 1.0
+            item.storey, item.container = find_storey(el)
             item.load_bearing, item.fire_rating, item.fire_rating_where = common_props(el)
-            item.qto_volume, item.qto_name = qto_volume(el, volume_scale)
+            item.qto_volume, item.qto_name = qto_volume(el, ue.get_psets(el, psets_only=True), volume_scale)
             elements.append(item)
     return elements
 
 
 def add_geometry(model, elements, only_concrete=True):
-    targets = [e for e in elements if e.is_concrete or not only_concrete]
+    # elements with no material at all get measured too, so the report can say
+    # how much volume is sitting outside the concrete totals
+    targets = [e for e in elements if e.is_concrete or not e.materials or not only_concrete]
     if not targets:
         return
     by_guid = {e.guid: e for e in targets}
@@ -234,6 +277,9 @@ def measure(item, shape):
         item.geom_note = "empty mesh"
         return
 
+    item.geom_closed = mesh_is_closed(geometry)
+    if not item.geom_closed:
+        item.geom_note = "mesh not closed or faces flipped, volume unreliable"
     volume = us.get_volume(geometry)
     if volume <= 0:
         # inside-out or open mesh, the signed volume is meaningless
@@ -254,6 +300,28 @@ def measure(item, shape):
     item.depth_mm = world_z
     if item.thickness_mm is None:
         item.thickness_mm, item.thickness_source = local[0], "geometry bbox"
+
+
+def signed_volume(points):
+    a, b, c = points[:, 0], points[:, 1], points[:, 2]
+    return np.einsum("ij,ij->i", a, np.cross(b, c)).sum() / 6
+
+
+def mesh_is_closed(geometry):
+    # The signed-volume sum only means something if the surface is closed and
+    # every face points outwards. Handy property: for such a surface the sum
+    # doesn't change when you move the mesh, for anything else it does. I
+    # tried matching up directed edges first, but that throws out perfectly
+    # good SketchUp meshes that have T-junctions.
+    verts = us.get_vertices(geometry)
+    faces = us.get_faces(geometry)
+    if len(faces) == 0:
+        return False
+    tris = verts[faces]
+    v0 = signed_volume(tris)
+    shift = (verts.max(axis=0) - verts.min(axis=0)) + 1.0
+    v1 = signed_volume(tris + shift)
+    return v0 > 0 and abs(v1 - v0) <= 1e-6 * max(abs(v0), 1e-9) + 1e-9
 
 
 def open_model(path):

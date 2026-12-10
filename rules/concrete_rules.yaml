@@ -23,12 +23,15 @@ rules:
     description: Overall thickness of a concrete floor/roof slab
     applies_to: [IfcSlab]
     skip_predefined_types: [BASESLAB, LANDING]
+    skip_if_material_contains: deck
     check: min_thickness
     limit_mm: 125
     source: >
       ACI 318-19 cl. 8.3.1.1, two-way slab without drop panels, h not less
       than 5 in (125 mm). The span-based limits in Table 8.3.1.1 are not
-      checked because the model doesn't tell me the clear span.
+      checked because the model doesn't tell me the clear span. Slabs on
+      metal deck are skipped, they span one way onto the joists and are
+      sized from the deck maker's tables, so a two-way limit makes no sense.
 
   - id: SLAB-FIRE-REI60
     description: Slab thickness for 60 min separating function

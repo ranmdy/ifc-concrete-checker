@@ -30,6 +30,9 @@ def applies(rule, el):
         return False
     if rule.get("only_if_load_bearing") and el.load_bearing is not True:
         return False
+    skip = rule.get("skip_if_material_contains")
+    if skip and any(skip.lower() in m.lower() for m in el.materials):
+        return False
     return True
 
 
@@ -75,7 +78,7 @@ def check_one(rule, el):
 
     elif check == "in_storey":
         if not el.storey:
-            return "not in a storey", "contained in IfcBuildingStorey"
+            return f"in {el.container}", "contained in IfcBuildingStorey"
 
     else:
         raise ValueError(f"unknown check '{check}' in rule {rule['id']}")
