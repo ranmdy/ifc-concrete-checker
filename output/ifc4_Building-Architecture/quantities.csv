@@ -1,0 +1,2 @@
+GlobalId,ifc_class,group,name,storey,materials,concrete_fraction,qto_volume_m3,qto_field,geom_volume_m3,geom_closed,diff_pct,flag,concrete_volume_m3,volume_from,note
+3zR0BOEcLADRKln4HYporH,IfcSlab,slabs,floor,00 groundfloor,concrete_reinforced_in-situ,1.0,6.438,Qto_SlabBaseQuantities.NetVolume,6.438,True,-0.0,,6.438,qto,

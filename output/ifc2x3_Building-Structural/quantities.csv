@@ -1,0 +1,2 @@
+GlobalId,ifc_class,group,name,storey,materials,concrete_fraction,qto_volume_m3,qto_field,geom_volume_m3,geom_closed,diff_pct,flag,concrete_volume_m3,volume_from,note
+0pFmhV8oD1dB40_b4pscr8,IfcFooting,footings,house - foundation,00 groundfloor,concrete_reinforced_in-situ,1.0,,,3.694,True,,,3.694,geometry,

@@ -1,0 +1,8 @@
+storey,group,count,concrete_volume_m3
+First Floor,footings,38,44.7
+First Floor,slabs,4,418.259
+Roof - Main,slabs,1,4.175
+Second Floor,slabs,1,110.148
+TOF Footing,columns,36,4.33
+TOF Footing,footings,58,101.4
+TOF Footing,walls,26,98.411

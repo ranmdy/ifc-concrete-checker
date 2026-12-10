@@ -102,7 +102,7 @@ def write_report(path, ifc_path, model, elements, table, failures, rules, tolera
     from_geom = sum(1 for e in concrete if e.concrete_volume[1].startswith("geometry"))
     missing = [e for e in concrete if e.concrete_volume[1] == "none"]
     lines.append(f"Volumes came from the model's own numbers (Qto sets, or Revit's Volume property) for {from_qto} "
-                 f"elements and from my own mesh volume "
+                 f"element(s) and from my own mesh volume "
                  f"for {from_geom}. {len(missing)} concrete elements have no usable volume and are left out.")
     lines.append("")
 
@@ -132,7 +132,7 @@ def write_report(path, ifc_path, model, elements, table, failures, rules, tolera
     if not compared:
         lines.append("No element had both a quantity set volume and a mesh volume, so nothing to compare.")
     else:
-        lines.append(f"{len(compared)} elements had both. {len(off)} differ by more than {tolerance:.0f} %.")
+        lines.append(f"{len(compared)} element(s) had both. {len(off)} differ by more than {tolerance:.0f} %.")
         if off:
             lines += ["", "| GlobalId | class | name | model m³ | from | geometry m³ | closed mesh | diff % |",
                       "|---|---|---|---|---|---|---|---|"]

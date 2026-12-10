@@ -1,0 +1,3 @@
+GlobalId,ifc_class,name,storey,rule,value,limit,source
+0ZTBBPo6f6bxqV2K7Oelrq,IfcSlab,house - roof - slab left,(none),NO-STOREY,in IfcSite 'house - site',contained in IfcBuildingStorey,Office rule. Per-storey quantities and pour sequencing need every element in an IfcBuildingStorey through IfcRelContainedInSpatialStructure.
+12UVOn4wvAJPMUExKdZLb8,IfcSlab,house - roof - slab right,(none),NO-STOREY,in IfcSite 'house - site',contained in IfcBuildingStorey,Office rule. Per-storey quantities and pour sequencing need every element in an IfcBuildingStorey through IfcRelContainedInSpatialStructure.
