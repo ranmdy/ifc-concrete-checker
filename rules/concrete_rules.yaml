@@ -1,0 +1,104 @@
+# Checks run against every concrete element the script finds.
+# Lengths are in mm. "source" is where the number comes from; if it says
+# office rule, it's my own choice for this checker and not a code clause.
+#
+# The ACI 318-19 and EN 1992-1-2 numbers are screening limits only. The real
+# clauses depend on span, frame type, fy, exposure etc. that an IFC model
+# usually doesn't carry, so a pass here does not mean the member is adequate.
+
+rules:
+
+  - id: COL-MIN-DIM
+    description: Smallest cross-section dimension of a concrete column
+    applies_to: [IfcColumn]
+    check: min_cross_section
+    limit_mm: 300
+    source: >
+      ACI 318-19 cl. 18.7.2.1(a), shortest dimension of a special moment frame
+      column >= 12 in (305 mm). Applied here to every concrete column and
+      rounded to 300 mm (office rule), so gravity-only columns can be flagged
+      that would be fine in a non-seismic frame.
+
+  - id: SLAB-MIN-THK
+    description: Overall thickness of a concrete floor/roof slab
+    applies_to: [IfcSlab]
+    skip_predefined_types: [BASESLAB, LANDING]
+    check: min_thickness
+    limit_mm: 125
+    source: >
+      ACI 318-19 cl. 8.3.1.1, two-way slab without drop panels, h not less
+      than 5 in (125 mm). The span-based limits in Table 8.3.1.1 are not
+      checked because the model doesn't tell me the clear span.
+
+  - id: SLAB-FIRE-REI60
+    description: Slab thickness for 60 min separating function
+    applies_to: [IfcSlab]
+    skip_predefined_types: [BASESLAB]
+    check: min_thickness
+    limit_mm: 80
+    source: >
+      EN 1992-1-2:2004 Table 5.8, minimum slab thickness hs = 80 mm for REI 60.
+      Office rule: every suspended slab is assumed to need REI 60 unless the
+      model says otherwise.
+
+  - id: WALL-MIN-THK
+    description: Thickness of a load-bearing concrete wall
+    applies_to: [IfcWall]
+    only_if_load_bearing: true
+    check: min_thickness
+    limit_mm: 100
+    source: >
+      ACI 318-19 Table 11.3.1.1, bearing walls: greater of 4 in (100 mm) and
+      1/25 of the lesser unsupported length/height. Only the 4 in floor is
+      checked, the 1/25 part needs storey heights I don't trust from the model.
+
+  - id: BEAM-MIN-DEPTH
+    description: Beam depth against span (deflection rule of thumb)
+    applies_to: [IfcBeam]
+    check: min_depth_over_span
+    span_ratio: 21
+    source: >
+      ACI 318-19 Table 9.3.1.1, both ends continuous h >= l/21 (fy = 60 ksi).
+      I use the least strict case (l/21) and the full element length as l,
+      so this only catches beams that are clearly too shallow.
+
+  - id: FOOTING-MIN-THK
+    description: Overall footing thickness
+    applies_to: [IfcFooting]
+    check: min_thickness
+    limit_mm: 230
+    source: >
+      ACI 318-19 cl. 13.3.1.2, depth above bottom reinforcement >= 6 in
+      (150 mm), plus 3 in (75 mm) cover for concrete cast against earth from
+      ACI 318-19 Table 20.5.1.3.1. 150 + 75 = 225, rounded up to 230 mm. The
+      sum is my derivation, it's not a single clause.
+
+  - id: MATERIAL-MISSING
+    description: Structural element with no material assigned
+    applies_to: [IfcColumn, IfcBeam, IfcSlab, IfcWall, IfcFooting]
+    check: has_material
+    all_elements: true
+    source: >
+      Office rule. Quantity take-off depends on IfcRelAssociatesMaterial
+      (IFC4 schema, IfcMaterialResource), so an element without one is
+      invisible to the concrete totals.
+
+  - id: FIRE-RATING-MISSING
+    description: No FireRating in the element's common property set
+    applies_to: [IfcColumn, IfcBeam, IfcSlab, IfcWall]
+    check: has_property
+    property: FireRating
+    source: >
+      Office rule. FireRating is a standard property of Pset_ColumnCommon,
+      Pset_BeamCommon, Pset_SlabCommon and Pset_WallCommon in IFC4
+      (ISO 16739-1:2018). Structural members should carry it so the fire
+      engineer can check them.
+
+  - id: NO-STOREY
+    description: Element not contained in a building storey
+    applies_to: [IfcColumn, IfcBeam, IfcSlab, IfcWall, IfcFooting]
+    check: in_storey
+    all_elements: true
+    source: >
+      Office rule. Per-storey quantities and pour sequencing need every element
+      in an IfcBuildingStorey through IfcRelContainedInSpatialStructure.
