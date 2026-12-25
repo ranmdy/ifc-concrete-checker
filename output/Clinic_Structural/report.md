@@ -1,6 +1,6 @@
 # Concrete check: Clinic_Structural.ifc
 
-Schema IFC2X3, 1068 slabs/beams/columns/walls/footings read, 164 of them concrete. Run took 10 s.
+Schema IFC2X3, 1068 slabs/beams/columns/walls/footings read, 164 of them concrete. Run took 5 s.
 
 ## Concrete volume by storey (m³)
 

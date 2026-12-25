@@ -33,3 +33,21 @@ Running log of everything that broke while building this. Newest at the bottom.
 **Dimension rules never fired on any sample model.** Not a bug, but it means the six code-based rules weren't tested by real data. Wrote `src/test_rules.py` with made-up elements on both sides of each limit (plus the deck slab skip, the 1 mm slack on thickness and a timber column that should be ignored), and one test against the buildingSMART footing volume. All pass.
 
 **"1 elements had both" in the report.** Cosmetic, fixed the plural.
+
+## 2026-12-25
+
+Final pass over the README before leaving the repo alone. Reran all five models and the tests first: all numbers in the README came out the same (781.42, 72.92, 3.69, 3.69, 6.44 m3) and the three tests still pass. Things I found wrong or missing in the write-up itself:
+
+**Run time was quoted from a busy machine.** README said the clinic takes 13 to 19 s. Those runs were while other sessions were hammering the CPU. On an idle machine it is 5 s. Reworded to say both.
+
+**ifcopenshell.org doesn't answer from here.** Two tries with a 40 s timeout, same for docs.ifcopenshell.org. Can't tell if it's my network or the site, so I swapped the reference to the GitHub repo (which loads) and gave the licence, LGPL-3.0. The other three links return 200.
+
+**Version string.** README said ifcopenshell 0.9.0, the installed package reports 0.9.0.post1. Fixed.
+
+**Claim I hadn't tested.** The README said a circular column's bounding box gives the right value for the column check. That's reasoning, not something I ran, there is no round column in any of the five models. Said so in the limitations.
+
+**Limitations I'd left out.** Only five IFC classes are read (piles, stairs, ramps, IfcMember, IfcPlate are skipped). Footing "thickness" is the smallest bbox side, so a narrow deep footing would be misread. The bbox is axis-aligned in the local frame, so a section rotated inside it is over-measured. Added all three.
+
+**Roof build-up called "not concrete" as if it was known.** 274 m3 of roof slabs have no material at all. Calling them non-concrete is my assumption from the type name (EPDM on insulation on metal deck), so the README now says that.
+
+Added a "Status and next steps" section and a licence section (code MIT, sample models keep their own CC BY 4.0). Still open and written down there: the dimension rules have never failed on a real model, only one concrete element in all five models has a proper Qto set, no IFC4.3/Tekla/ArchiCAD test, clauses not checked against the standards themselves.

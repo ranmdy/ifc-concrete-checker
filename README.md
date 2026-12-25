@@ -23,7 +23,7 @@ Output goes to `output/<model name>/`:
 
 ## How to run it
 
-Python 3.12, tested with ifcopenshell 0.9.0.
+Python 3.12, tested with ifcopenshell 0.9.0.post1.
 
 ```
 python -m venv .venv
@@ -67,7 +67,7 @@ The clinic and duplex come from https://github.com/buildingsmart-community/Commu
 
 ## Results
 
-Run on an Apple M5 Mac. The clinic takes 13 to 19 s, everything else takes under 2 s.
+Run on an Apple M5 Mac. The clinic takes about 5 s when the machine is otherwise idle (I saw 13 to 19 s while other jobs were running), everything else takes under 2 s.
 
 | Model | Elements read | Concrete | Concrete volume | Rule failures |
 |---|---|---|---|---|
@@ -112,7 +112,7 @@ The failures are all about model data, and those were the more interesting findi
 
 **No fire ratings.** Neither Revit model carries FireRating on any concrete element. In the SketchUp scene, the one concrete slab has FireRating `REI30` in Pset_SlabCommon. That's less than the REI 60 I assume in SLAB-FIRE-REI60, but that rule only looks at thickness, so it isn't flagged. Comparing the stated rating against the required one would be a good next check.
 
-**No material at all.** In the clinic, the 461 steel bar joists and the 7 roof slabs (EPDM on insulation on metal deck) have no material anywhere. That is 274 m³ of roof build-up that doesn't affect the concrete total, but the report lists it so nobody has to guess.
+**No material at all.** In the clinic, the 461 steel bar joists and the 7 roof slabs (EPDM on insulation on metal deck) have no material anywhere. That is 274 m³ of roof build-up that I'm assuming isn't concrete (EPDM, insulation and deck), so it stays out of the total, but the report lists it so nobody has to guess.
 
 ## How the volume is chosen
 
@@ -122,8 +122,10 @@ To test that, I compute the volume a second time with the mesh shifted by its ow
 
 ## Limitations
 
+- It only reads IfcSlab, IfcBeam, IfcColumn, IfcWall and IfcFooting. Piles, stairs, ramps, IfcMember and IfcPlate are skipped even if they are concrete.
 - The concrete check is a regex on material names ("concrete", "beton", "hormigón", a strength class like C30/37) that excludes "block", "masonry" and "brick". A model that calls its concrete "RC" or "C1" will be missed. A shared mapping file would be better.
-- Thickness and column size come from the element's bounding box in its local axes, or from the material layer set where there is one. That works for straight walls, slabs and prismatic columns. It will be wrong for sloped slabs placed in world axes, circular columns (it gives the diameter, which happens to be the right check value) and squat pedestals where the "length" is shorter than the section.
+- Thickness and column size come from the element's bounding box in its local axes, or from the material layer set where there is one. That works for straight walls, slabs and prismatic columns. It will be wrong for sloped slabs placed in world axes, sections turned inside their local frame (the bounding box is axis-aligned, so a column rotated 45° is over-measured), circular columns (the bounding box gives the diameter, which should be the right value for the check but I haven't tested one) and squat pedestals where the "length" is shorter than the section.
+- Footing "thickness" is the smallest side of the bounding box. A narrow, deep strip footing (say 250 wide by 400 deep) would be read as 250 mm thick and could fail FOOTING-MIN-THK when it shouldn't.
 - For beams, the depth is the world-Z extent and the span is the element length. A beam modelled across several supports looks like one long span and may fail BEAM-MIN-DEPTH when it is fine.
 - On metal deck slabs I count only the concrete layer above the deck (64 mm in the clinic). Real pours also fill the deck ribs, which depends on the deck profile and isn't in the model. The clinic's second floor would be roughly 1721 m² × 19 mm ≈ 33 m³ more if the ribs were half full. That figure is an estimate, not a result.
 - Volumes from Revit's property set are what Revit computed after its own joins and cut-backs, so they can differ from the exported geometry for legitimate reasons. I only treat the geometry as wrong when it fails the closed-solid test.
@@ -136,15 +138,33 @@ To test that, I compute the volume a second time with the mesh shifted by its ow
 models/   sample IFC files and SOURCES.md with credits
 rules/    concrete_rules.yaml
 src/      takeoff.py (reading elements, materials, volumes), checks.py (rules), bim_check.py (CLI and reports), test_rules.py
-output/   results from the runs above
+output/   results from the runs above (the run time in each report.md changes every run)
+LICENSE   MIT
 notes/    errors.md, the dev diary of what went wrong and how I fixed it
 ```
+
+## Status and next steps
+
+Finished: reading elements and materials from IFC2x3 and IFC4, volume from the model or the geometry with a check on which one to trust, per-storey totals, nine rules with cited sources, CSV and markdown output, and the tests in `src/test_rules.py`. Five models run cleanly and the numbers I hand-checked are right.
+
+Still open:
+
+- The six code-based rules (column size, slab thickness, slab fire thickness, wall thickness, beam depth, footing thickness) have never failed on a real model. They are only exercised by the made-up elements in the tests, so I don't know yet how many false alarms they give on a messier model.
+- Only one concrete element in all five models has a standard `Qto_*` quantity set (the SketchUp slab), so the comparison against "the model's own number" is mostly against Revit's Volume property.
+- I haven't tried IFC4.3, Tekla or ArchiCAD files, or a model with concrete beams (the clinic's beams are all steel).
+- The ACI and EN clauses are checked against secondary sources, not the standards. Someone with the real documents should confirm the numbers in the rules file before it is used for anything.
+- There is no HTML report, only markdown. The report is also long on a big model, so it only lists the first 40 failures per rule and the rest are in the CSV.
+- Next checks I'd add: compare the fire rating stated in the model with the required one, a mapping file for material names, and a check for an element sitting in the wrong storey by its elevation.
+
+## Licence
+
+The code is MIT, see `LICENSE`. The sample models in `models/` keep their own licences (CC BY 4.0, credits in `models/SOURCES.md`), they are not covered by the MIT licence.
 
 ## References
 
 - ACI Committee 318 (2019). *Building Code Requirements for Structural Concrete (ACI 318-19) and Commentary.* American Concrete Institute, Farmington Hills, MI.
 - CEN (2004). *EN 1992-1-2:2004 Eurocode 2: Design of concrete structures, Part 1-2: General rules, Structural fire design.* European Committee for Standardization, Brussels.
 - ISO 16739-1:2018. *Industry Foundation Classes (IFC) for data sharing in the construction and facility management industries, Part 1: Data schema.* (IFC4 ADD2 TC1)
-- IfcOpenShell, open source IFC toolkit, https://ifcopenshell.org, version 0.9.0.
+- IfcOpenShell, open source IFC toolkit (LGPL-3.0), https://github.com/IfcOpenShell/IfcOpenShell, version 0.9.0.post1.
 - buildingSMART International, Sample-Test-Files, https://github.com/buildingSMART/Sample-Test-Files, CC BY 4.0.
 - BSI (2020) "Medical-Dental Test Files" and "Duplex Apartment Test Files", buildingSMART International, https://github.com/buildingsmart-community/Community-Sample-Test-Files, CC BY 4.0.

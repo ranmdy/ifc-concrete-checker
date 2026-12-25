@@ -1,6 +1,6 @@
 # Concrete check: Duplex_A_20110907.ifc
 
-Schema IFC2X3, 93 slabs/beams/columns/walls/footings read, 18 of them concrete. Run took 1 s.
+Schema IFC2X3, 93 slabs/beams/columns/walls/footings read, 18 of them concrete. Run took 0 s.
 
 ## Concrete volume by storey (m³)
 
